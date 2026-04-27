@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DTM Notify</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f0f4f8;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 16px;
+      padding: 36px;
+      width: 100%;
+      max-width: 420px;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.08);
+    }
+
+    .logo {
+      text-align: center;
+      margin-bottom: 28px;
+    }
+
+    .logo h1 {
+      font-size: 22px;
+      font-weight: 700;
+      color: #00A651;
+    }
+
+    .logo p {
+      font-size: 13px;
+      color: #888;
+      margin-top: 4px;
+    }
+
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      color: #444;
+      margin-bottom: 6px;
+      margin-top: 16px;
+    }
+
+    input, textarea {
+      width: 100%;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 15px;
+      color: #333;
+      background: #fafafa;
+      outline: none;
+      transition: border 0.2s;
+    }
+
+    input:focus, textarea:focus {
+      border-color: #00A651;
+      background: #fff;
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 90px;
+    }
+
+    button {
+      width: 100%;
+      background: #00A651;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 14px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 24px;
+      transition: background 0.2s;
+    }
+
+    button:hover { background: #008f45; }
+    button:disabled { background: #99d4b8; cursor: not-allowed; }
+
+    .status {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      font-size: 14px;
+      display: none;
+    }
+
+    .status.success { background: #e6f9ee; color: #00A651; display: block; }
+    .status.error   { background: #fdecea; color: #d32f2f; display: block; }
+
+    #loginSection, #notifySection { display: block; }
+    #notifySection { display: none; }
+
+    .user-info {
+      font-size: 13px;
+      color: #888;
+      text-align: right;
+      margin-bottom: 8px;
+    }
+
+    .logout {
+      background: none;
+      border: none;
+      color: #d32f2f;
+      font-size: 13px;
+      cursor: pointer;
+      margin-top: 8px;
+      width: auto;
+      padding: 0;
+      font-weight: 600;
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">
+      <h1>DTM Notify</h1>
+      <p>Syngenta Paraguay</p>
+    </div>
+
+    <!-- LOGIN -->
+    <div id="loginSection">
+      <label>Email</label>
+      <input type="email" id="email" placeholder="tuemail@syngenta.com" />
+
+      <label>Contraseña</label>
+      <input type="password" id="password" placeholder="••••••••" />
+
+      <button id="loginBtn" onclick="handleLogin()">Ingresar</button>
+      <div class="status" id="loginStatus"></div>
+    </div>
+
+    <!-- NOTIFICACION -->
+    <div id="notifySection">
+      <div class="user-info" id="userInfo"></div>
+
+      <label>Título</label>
+      <input type="text" id="title" placeholder="Ej: Recordatorio de visita" />
+
+      <label>Mensaje</label>
+      <textarea id="body" placeholder="Escribí el mensaje para los DTMs..."></textarea>
+
+      <button id="sendBtn" onclick="handleSend()">Enviar a todos los DTMs</button>
+      <div class="status" id="sendStatus"></div>
+
+      <button class="logout" onclick="handleLogout()">Cerrar sesión</button>
+    </div>
+  </div>
+
+  <script>
+    const API = "https://eventos-qr-syngenta-production.up.railway.app/api";
+    let jwt = sessionStorage.getItem("dtm_token");
+
+    if (jwt) showNotifySection(sessionStorage.getItem("dtm_user"));
+
+    function showNotifySection(email) {
+      document.getElementById("loginSection").style.display = "none";
+      document.getElementById("notifySection").style.display = "block";
+      document.getElementById("userInfo").textContent = email || "";
+    }
+
+    async function handleLogin() {
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+      const btn = document.getElementById("loginBtn");
+      const status = document.getElementById("loginStatus");
+
+      if (!email || !password) {
+        showStatus(status, "Completá todos los campos", "error");
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Ingresando...";
+      status.className = "status";
+
+      try {
+        const res = await fetch(`${API}/auth/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password })
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+          showStatus(status, data.detail || "Error al ingresar", "error");
+          return;
+        }
+
+        if (data.user.role !== "admin") {
+          showStatus(status, "Solo admins pueden acceder", "error");
+          return;
+        }
+
+        jwt = data.access_token;
+        sessionStorage.setItem("dtm_token", jwt);
+        sessionStorage.setItem("dtm_user", data.user.email);
+        showNotifySection(data.user.email);
+
+      } catch (e) {
+        showStatus(status, "Error de conexión", "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Ingresar";
+      }
+    }
+
+    async function handleSend() {
+      const title = document.getElementById("title").value.trim();
+      const body = document.getElementById("body").value.trim();
+      const btn = document.getElementById("sendBtn");
+      const status = document.getElementById("sendStatus");
+
+      if (!title || !body) {
+        showStatus(status, "Completá título y mensaje", "error");
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Enviando...";
+      status.className = "status";
+
+      try {
+        const res = await fetch(`${API}/notifications/send`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${jwt}`
+          },
+          body: JSON.stringify({ title, body })
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+          showStatus(status, data.detail || "Error al enviar", "error");
+          return;
+        }
+
+        showStatus(status, `✓ Enviado a ${data.sent_to} usuario(s)`, "success");
+        document.getElementById("title").value = "";
+        document.getElementById("body").value = "";
+
+      } catch (e) {
+        showStatus(status, "Error de conexión", "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Enviar a todos los DTMs";
+      }
+    }
+
+    function handleLogout() {
+      sessionStorage.clear();
+      jwt = null;
+      document.getElementById("loginSection").style.display = "block";
+      document.getElementById("notifySection").style.display = "none";
+      document.getElementById("email").value = "";
+      document.getElementById("password").value = "";
+    }
+
+    function showStatus(el, msg, type) {
+      el.textContent = msg;
+      el.className = `status ${type}`;
+    }
+  </script>
+</body>
+</html>
